@@ -40,10 +40,15 @@ type G = AuthenticatedConn<TcpStream, F>;
 // Replace lazy_static with once_cell for better initialization control
 static RUNTIME: OnceCell<tokio::runtime::Runtime> = OnceCell::new();
 
+// Tokio panics on 0, which `cpus / 2` yields on a single-CPU device.
+fn max_blocking_threads(cpus: usize) -> usize {
+    (cpus / 2).max(1)
+}
+
 pub fn ensure_runtime() -> &'static tokio::runtime::Runtime {
     RUNTIME.get_or_init(|| {
         tokio::runtime::Builder::new_multi_thread()
-            .max_blocking_threads(num_cpus::get() / 2)
+            .max_blocking_threads(max_blocking_threads(num_cpus::get()))
             .thread_name_fn(|| {
                 static ATOMIC_ID: AtomicUsize = AtomicUsize::new(0);
                 let id = ATOMIC_ID.fetch_add(1, Ordering::SeqCst);
@@ -697,6 +702,14 @@ mod tests {
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
     use std::thread;
+
+    #[test]
+    fn runtime_builds_with_one_cpu() {
+        tokio::runtime::Builder::new_multi_thread()
+            .max_blocking_threads(max_blocking_threads(1))
+            .build()
+            .unwrap();
+    }
 
     fn owned_service_without_bootstrap(socks_port: u16, data_dir: &str) -> OwnedTorService {
         let service = TorService::new(TorServiceParam {
