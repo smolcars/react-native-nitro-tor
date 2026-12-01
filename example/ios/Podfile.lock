@@ -1695,7 +1695,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
-  - ReactNativeNitroTor (1.1.0):
+  - ReactNativeNitroTor (1.1.1):
     - hermes-engine
     - RCTRequired
     - RCTTypeSafety
