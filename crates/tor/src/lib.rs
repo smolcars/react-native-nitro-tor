@@ -191,6 +191,8 @@ pub enum TorErrors {
     TorLibError(#[from] libtor::Error),
     #[error("Error Bootstraping:")]
     BootStrapError(String),
+    #[error("Tor daemon exited with status {0}")]
+    DaemonExited(u8),
     #[error("Tor startup was cancelled")]
     StartCancelled,
     #[error("Timed out waiting for Tor to bootstrap")]
@@ -205,6 +207,18 @@ pub enum TorErrors {
     TcpStreamError(String),
     #[error("HTTP request failed: {0}")]
     HttpRequestError(#[from] reqwest::Error),
+}
+
+fn check_daemon_exit(
+    handle: &mut Option<JoinHandle<Result<u8, libtor::Error>>>,
+) -> Result<(), TorErrors> {
+    if !handle.as_ref().is_some_and(JoinHandle::is_finished) {
+        return Ok(());
+    }
+    let exit_code = handle.take().unwrap().join().map_err(|_| {
+        TorErrors::BootStrapError("Tor daemon thread panicked during startup".to_string())
+    })??;
+    Err(TorErrors::DaemonExited(exit_code))
 }
 
 /// Convert Torservice Param into an Unauthentication TorService:
@@ -272,7 +286,7 @@ impl TryFrom<TorServiceParam> for TorService {
         //         ));
         // }
 
-        let handle = service.start_background();
+        let mut handle = Some(service.start_background());
 
         let mut is_ready = false;
         let mut control_port = String::new();
@@ -282,6 +296,9 @@ impl TryFrom<TorServiceParam> for TorService {
         // TODO Anyway to *know* when the new config has been written besides checking config file modifed after starting process?
         std::thread::sleep(std::time::Duration::from_millis(1000));
         while !is_ready {
+            // A cached consensus can stop Tor before its control port is ready.
+            // Join it before returning so the next start cannot race cleanup.
+            check_daemon_exit(&mut handle)?;
             let contents = fs::read_to_string(ctl_file_path.clone());
             match contents {
                 Ok(t) => {
@@ -304,12 +321,13 @@ impl TryFrom<TorServiceParam> for TorService {
             }
             std::thread::sleep(std::time::Duration::from_millis(900));
         }
+        check_daemon_exit(&mut handle)?;
 
         Ok(TorService {
             socks_port,
             control_port,
             bootstrap_timeout_ms: param.bootstrap_timeout_ms.unwrap_or(45000),
-            _handle: Some(handle),
+            _handle: handle,
         })
     }
 }
@@ -400,11 +418,14 @@ impl TorService {
             }
             Err(error) => {
                 if let Some(handle) = handle {
-                    handle.join().map_err(|_| {
+                    let exit_code = handle.join().map_err(|_| {
                         TorErrors::BootStrapError(
                             "Error joining Tor after failed startup".to_string(),
                         )
                     })??;
+                    if exit_code != 0 {
+                        return Err(TorErrors::DaemonExited(exit_code));
+                    }
                 }
                 Err(error)
             }
@@ -702,6 +723,28 @@ mod tests {
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
     use std::thread;
+
+    #[test]
+    fn daemon_exit_during_startup_is_joined_and_reported() {
+        for exit_code in [0, 1, 255] {
+            let (release, wait) = std::sync::mpsc::channel();
+            let mut handle = Some(thread::spawn(move || {
+                wait.recv().unwrap();
+                Ok(exit_code)
+            }));
+            assert!(check_daemon_exit(&mut handle).is_ok());
+            assert!(handle.is_some());
+            release.send(()).unwrap();
+            while !handle.as_ref().unwrap().is_finished() {
+                thread::yield_now();
+            }
+            assert!(matches!(
+                check_daemon_exit(&mut handle),
+                Err(TorErrors::DaemonExited(code)) if code == exit_code
+            ));
+            assert!(handle.is_none());
+        }
+    }
 
     #[test]
     fn runtime_builds_with_one_cpu() {
