@@ -40,7 +40,8 @@
     "!**/__tests__",
     "!**/__fixtures__",
     "!**/__mocks__",
-    "!**/.*"
+    "!**/.*",
+    "windows"
   ],
   "scripts": {
     "example": "yarn workspace ReactNativeNitroTorExample",
@@ -74,12 +75,28 @@
     "crabygen": "^0.1.0-rc.5",
     "react": "19.2.0",
     "react-native": "0.83.4",
+    "react-native-windows": "^0.82.0",
     "tsdown": "^0.15.10",
     "typescript": "^5.9.3"
   },
   "peerDependencies": {
     "react": "*",
-    "react-native": "*"
+    "react-native": "*",
+    "react-native-windows": "*"
   },
-  "packageManager": "yarn@4.10.3"
+  "packageManager": "yarn@4.10.3",
+  "codegenConfig": {
+    "windows": {
+      "namespace": "ReactNativeNitroTorCodegen",
+      "outputDirectory": "windows/ReactNativeNitroTor/codegen",
+      "separateDataTypes": true
+    }
+  },
+  "react-native-windows": {
+    "init-windows": {
+      "name": "ReactNativeNitroTor",
+      "namespace": "ReactNativeNitroTor",
+      "template": "cpp-lib"
+    }
+  }
 }

@@ -28,6 +28,25 @@ yarn add react-native-nitro-tor
 | iOS      | ✅                          |
 | macOS    | ✅                          |
 | Android  | ✅ (arm64-v8a, x86_64, x86, armeabi-v7a) |
+| Windows  | Experimental (x64 via Craby C++ TurboModule) |
+
+### Windows Tor Runtime
+
+The React Native Windows project registers the Craby-generated
+`CxxReactNativeNitroTorModule` directly. Build the Rust static library first,
+then build the Windows solution:
+
+```powershell
+cargo build -p react_native_nitro_tor --target x86_64-pc-windows-msvc --release
+```
+
+The Visual Studio project links
+`target\x86_64-pc-windows-msvc\release\reactnativenitrotor.lib` by default.
+Set `CrabyRustLibPath` if you need to use a different artifact path.
+
+See [Windows Tor Runtime Plans](docs/windows-runtime-plans.md) for the two
+runtime paths under consideration: a near-term in-process MinGW `tor_ffi.dll`
+bridge and long-term true MSVC support in `tor-rust-sdk`.
 
 ## Usage
 

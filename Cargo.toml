@@ -2,6 +2,9 @@
 members = ["crates/*"]
 resolver = "2"
 
+[patch."https://github.com/niteshbalusu11/libtor-sys"]
+libtor-sys = { path = "../tor-rust-sdk/vendor/libtor-sys" }
+
 [workspace.package]
 version = "0.0.0"
 edition = "2021"

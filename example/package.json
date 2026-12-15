@@ -11,15 +11,18 @@
     "ios": "react-native run-ios",
     "lint": "eslint .",
     "start": "react-native start",
-    "test": "jest"
+    "test": "jest",
+    "windows": "npx @react-native-community/cli run-windows",
+    "test:windows": "jest --config jest.config.windows.js"
   },
   "dependencies": {
-    "@dr.pogodin/react-native-fs": "^2.37.0",
+    "@dr.pogodin/react-native-fs": "^2.38.2",
     "@react-native/new-app-screen": "0.83.4",
     "react": "19.2.0",
     "react-native": "0.83.4",
     "react-native-nitro-tor": "workspace:*",
-    "react-native-safe-area-context": "^5.5.2"
+    "react-native-safe-area-context": "^5.5.2",
+    "react-native-windows": "0.82.5"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",
@@ -33,6 +36,7 @@
     "@react-native/eslint-config": "0.83.4",
     "@react-native/metro-config": "0.83.4",
     "@react-native/typescript-config": "0.83.4",
+    "@rnx-kit/jest-preset": "^0.1.17",
     "@types/jest": "^29.5.13",
     "@types/react": "^19.2.0",
     "@types/react-test-renderer": "^19.1.0",
@@ -44,5 +48,12 @@
   },
   "engines": {
     "node": ">=20"
+  },
+  "react-native-windows": {
+    "init-windows": {
+      "name": "ReactNativeNitroTorExample",
+      "namespace": "ReactNativeNitroTorExample",
+      "template": "cpp-app"
+    }
   }
 }

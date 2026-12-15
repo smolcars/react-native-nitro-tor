@@ -34,7 +34,7 @@ pub fn initialize_tor_library() -> bool {
 }
 
 pub fn init_tor_service(socks_port: f64, data_dir: String, timeout_ms: f64) -> bool {
-    if INITIALIZED.get().is_none() {
+    if INITIALIZED.get().is_none() && !initialize_tor_library() {
         return false;
     }
 
