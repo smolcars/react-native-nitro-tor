@@ -1,6 +1,6 @@
 {
   "name": "react-native-nitro-tor",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Tor Daemon and Onion Routing Client for React-Native",
   "workspaces": [
     "example"
@@ -51,7 +51,7 @@
     "example": "yarn workspace ReactNativeNitroTorExample",
     "typecheck": "tsc --noEmit",
     "lint": "biome check",
-    "build": "sh ./scripts/craby-build-env.sh craby build && tsdown",
+    "build": "sh ./scripts/craby-build-env.sh craby build && bash ./scripts/hide-native-symbols.sh ios/framework/libreactnativenitrotor.xcframework/*/libreactnativenitrotor-prebuilt.a && tsdown",
     "build:macos": "bash ./scripts/build-macos.sh",
     "codegen": "craby codegen && node ./scripts/patch-craby-codegen.mjs && cargo fmt --all",
     "clean": "craby clean"
