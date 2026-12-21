@@ -26,13 +26,17 @@ for archive in "$@"; do
         # A renamed copy of rust_eh_personality would count as an extra
         # personality routine; compact unwind fits only three per binary.
         for (name in defined)
-          if (!(name in keep) && name !~ /cxxbridge1/ && name != "_rust_eh_personality")
+          if (!(name in keep) && name !~ /cxxbridge1|^_nitrotor/ && name != "_rust_eh_personality")
             print name, "_nitrotor" name
       }
     ' > "$work/$arch.map"
     "$objcopy" --redefine-syms="$work/$arch.map" "$thin"
     slices+=("$thin")
   done
-  xcrun lipo -create "${slices[@]}" -output "$archive"
+  if [ "${#slices[@]}" -eq 1 ]; then
+    cp "${slices[0]}" "$archive"
+  else
+    xcrun lipo -create "${slices[@]}" -output "$archive"
+  fi
   rm -rf "$work"
 done
