@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Apps link this archive straight into their binary, so global symbols from
+# Tor, OpenSSL and libevent (e.g. memwipe) can clash with another native
+# library (#22). Prefix every symbol the archive defines, except the cxx bridge
+# and the bridge glue in ffi.rs.o, which the pod also compiles.
+objcopy="$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin/rust-objcopy"
+
+for archive in "$@"; do
+  work="$(mktemp -d)"
+  archs="$(xcrun lipo -archs "$archive")"
+  slices=()
+  for arch in $archs; do
+    thin="$work/$arch.a"
+    if [ "$archs" = "$arch" ]; then
+      cp "$archive" "$thin"
+    else
+      xcrun lipo "$archive" -thin "$arch" -output "$thin"
+    fi
+    xcrun nm -gUA "$thin" 2>/dev/null | awk '
+      $1 ~ /-ffi\.rs\.o:$/ { keep[$NF] = 1; ffi = 1 }
+      { defined[$NF] = 1 }
+      END {
+        if (!ffi) { print "ffi.rs.o not found" > "/dev/stderr"; exit 1 }
+        for (name in defined)
+          if (!(name in keep) && name !~ /cxxbridge1/) print name, "_nitrotor" name
+      }
+    ' > "$work/$arch.map"
+    "$objcopy" --redefine-syms="$work/$arch.map" "$thin"
+    slices+=("$thin")
+  done
+  xcrun lipo -create "${slices[@]}" -output "$archive"
+  rm -rf "$work"
+done

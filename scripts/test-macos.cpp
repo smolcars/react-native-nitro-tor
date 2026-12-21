@@ -4,6 +4,9 @@
 
 using namespace craby::reactnativenitrotor::bridging;
 
+// Another library's memwipe must not clash with Tor's (#22).
+extern "C" void memwipe(void *, size_t) {}
+
 int main(int argc, char **argv) {
   try {
     auto tor = createReactNativeNitroTor(1, "");

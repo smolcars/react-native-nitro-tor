@@ -26,6 +26,7 @@ xcrun lipo -create \
   "$CARGO_TARGET_DIR/x86_64-apple-darwin/release/libreactnativenitrotor.a" \
   -output "$output/libreactnativenitrotor-prebuilt.a"
 xcrun strip -x -S "$output/libreactnativenitrotor-prebuilt.a"
+bash scripts/hide-native-symbols.sh "$output/libreactnativenitrotor-prebuilt.a"
 
 framework="$PWD/macos/framework/libreactnativenitrotor.xcframework"
 rm -rf "$framework"
