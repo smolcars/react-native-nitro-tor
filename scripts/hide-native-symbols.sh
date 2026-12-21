@@ -23,8 +23,11 @@ for archive in "$@"; do
       { defined[$NF] = 1 }
       END {
         if (!ffi) { print "ffi.rs.o not found" > "/dev/stderr"; exit 1 }
+        # A renamed copy of rust_eh_personality would count as an extra
+        # personality routine; compact unwind fits only three per binary.
         for (name in defined)
-          if (!(name in keep) && name !~ /cxxbridge1/) print name, "_nitrotor" name
+          if (!(name in keep) && name !~ /cxxbridge1/ && name != "_rust_eh_personality")
+            print name, "_nitrotor" name
       }
     ' > "$work/$arch.map"
     "$objcopy" --redefine-syms="$work/$arch.map" "$thin"
