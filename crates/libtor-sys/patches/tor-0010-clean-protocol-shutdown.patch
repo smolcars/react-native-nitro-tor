@@ -1,0 +1,174 @@
+diff --git a/src/feature/nodelist/networkstatus.c b/src/feature/nodelist/networkstatus.c
+--- a/src/feature/nodelist/networkstatus.c
++++ b/src/feature/nodelist/networkstatus.c
+@@ -287,12 +287,16 @@
+     char *fname = networkstatus_get_cache_fname(flav, flavor, 0);
+     reload_consensus_from_file(fname, flavor, flags, NULL);
+     tor_free(fname);
++    if (tor_event_loop_shutdown_is_pending())
++      return -1;
+ 
+     fname = networkstatus_get_cache_fname(flav, flavor, 1);
+     reload_consensus_from_file(fname, flavor,
+                                flags | NSSET_WAS_WAITING_FOR_CERTS,
+                                NULL);
+     tor_free(fname);
++    if (tor_event_loop_shutdown_is_pending())
++      return -1;
+   }
+ 
+   update_certificate_downloads(time(NULL));
+@@ -1819,7 +1823,7 @@
+  * Helper for handle_missing_protocol_warning: handles either the
+  * client case (if <b>is_client</b> is set) or the server case otherwise.
+  */
+-static void
++static int
+ handle_missing_protocol_warning_impl(const networkstatus_t *c,
+                                      int is_client)
+ {
+@@ -1837,25 +1841,29 @@
+     tor_assert_nonfatal(protocol_warning);
+   }
+   tor_free(protocol_warning);
+-  if (should_exit)
+-    exit(1); // XXXX bad exit: should return from main.
++  return should_exit;
+ }
+ 
+ /** Called when we have received a networkstatus <b>c</b>. If there are
+- * any _required_ protocols we are missing, log an error and exit
+- * immediately. If there are any _recommended_ protocols we are missing,
+- * warn. */
+-static void
++ * any _required_ protocols we are missing, log an error, request a clean
++ * shutdown, and return 1. The caller must not accept this consensus.
++ * If there are any _recommended_ protocols we are missing, warn and return 0.
++ */
++STATIC int
+ handle_missing_protocol_warning(const networkstatus_t *c,
+                                 const or_options_t *options)
+ {
+   const int is_server = server_mode(options);
+   const int is_client = options_any_client_port_set(options) || !is_server;
+ 
++  int should_exit = 0;
+   if (is_server)
+-    handle_missing_protocol_warning_impl(c, 0);
++    should_exit |= handle_missing_protocol_warning_impl(c, 0);
+   if (is_client)
+-    handle_missing_protocol_warning_impl(c, 1);
++    should_exit |= handle_missing_protocol_warning_impl(c, 1);
++  if (should_exit)
++    tor_shutdown_event_loop_and_exit(1);
++  return should_exit;
+ }
+ 
+ /**
+@@ -1977,7 +1985,10 @@
+      * write to the datadir can make us not start: such an attacker could
+      * already harm us by replacing our guards, which would be worse. */
+     checked_protocols_already = 1;
+-    handle_missing_protocol_warning(c, options);
++    if (handle_missing_protocol_warning(c, options)) {
++      result = -2;
++      goto done;
++    }
+   }
+ 
+   if ((int)c->flavor != flav) {
+@@ -2105,8 +2116,10 @@
+   if (!from_cache && flav == usable_consensus_flavor())
+     control_event_client_status(LOG_NOTICE, "CONSENSUS_ARRIVED");
+ 
+-  if (!checked_protocols_already) {
+-    handle_missing_protocol_warning(c, options);
++  if (!checked_protocols_already &&
++      handle_missing_protocol_warning(c, options)) {
++    result = -2;
++    goto done;
+   }
+ 
+   /* Are we missing any certificates at all? */
+diff --git a/src/feature/nodelist/networkstatus.h b/src/feature/nodelist/networkstatus.h
+--- a/src/feature/nodelist/networkstatus.h
++++ b/src/feature/nodelist/networkstatus.h
+@@ -158,6 +158,8 @@
+                                                   int offset);
+ 
+ #ifdef NETWORKSTATUS_PRIVATE
++STATIC int handle_missing_protocol_warning(const networkstatus_t *c,
++                                           const or_options_t *options);
+ #ifdef TOR_UNIT_TESTS
+ STATIC int networkstatus_set_current_consensus_from_ns(networkstatus_t *c,
+                                                 const char *flavor);
+diff --git a/src/test/test_dir.c b/src/test/test_dir.c
+--- a/src/test/test_dir.c
++++ b/src/test/test_dir.c
+@@ -30,6 +30,7 @@
+ #include "app/config/config.h"
+ #include "lib/confmgt/confmgt.h"
+ #include "core/mainloop/connection.h"
++#include "core/mainloop/mainloop.h"
+ #include "core/or/relay.h"
+ #include "core/or/protover.h"
+ #include "core/or/versions.h"
+@@ -7420,6 +7421,50 @@
+   teardown_capture_of_logs();
+ }
+ 
++/* Exercise the internal compatibility decision without loading network data. */
++static void
++test_dir_missing_protocol_shutdown(void *arg)
++{
++  (void)arg;
++  networkstatus_t consensus = { 0 };
++  or_options_t *options = get_options_mutable();
++  options->ClientOnly = 1;
++  consensus.valid_after = tor_get_approx_release_date();
++  consensus.required_client_protocols =
++    tor_strdup(protover_get_supported_protocols());
++  setup_full_capture_of_logs(LOG_WARN);
++
++  tt_int_op(handle_missing_protocol_warning(&consensus, options), OP_EQ, 0);
++  tt_assert(!tor_event_loop_shutdown_is_pending());
++  expect_no_log_entry();
++
++  consensus.recommended_client_protocols = tor_strdup("TestFutureProtocol=1");
++  tt_int_op(handle_missing_protocol_warning(&consensus, options), OP_EQ, 0);
++  tt_assert(!tor_event_loop_shutdown_is_pending());
++  expect_single_log_msg_containing("listed as recommended");
++  expect_log_severity(LOG_WARN);
++  mock_clean_saved_logs();
++
++  tor_free(consensus.required_client_protocols);
++  consensus.required_client_protocols = tor_strdup("TestFutureProtocol=1");
++  tt_int_op(handle_missing_protocol_warning(&consensus, options), OP_EQ, 1);
++  tt_assert(tor_event_loop_shutdown_is_pending());
++  expect_single_log_msg_containing("listed as required");
++  expect_log_severity(LOG_ERR);
++  mock_clean_saved_logs();
++
++  /* Startup must return before do_main_loop resets the shutdown request. */
++  tor_free(options->CacheDirectory);
++  options->CacheDirectory = tor_strdup(get_fname("consensus-shutdown"));
++  tt_int_op(router_reload_consensus_networkstatus(), OP_EQ, -1);
++  expect_no_log_entry();
++
++ done:
++  tor_free(consensus.required_client_protocols);
++  tor_free(consensus.recommended_client_protocols);
++  teardown_capture_of_logs();
++}
++
+ #ifndef COCCI
+ #define DIR_LEGACY(name)                             \
+   { #name, test_dir_ ## name , TT_FORK, NULL, NULL }
+@@ -7433,6 +7478,7 @@
+ #endif /* !defined(COCCI) */
+ 
+ struct testcase_t dir_tests[] = {
++  DIR(missing_protocol_shutdown, TT_FORK),
+   DIR_LEGACY(nicknames),
+   /* extrainfo without any stats */
+   DIR_ARG(formats_rsa_ed25519, TT_FORK, ""),

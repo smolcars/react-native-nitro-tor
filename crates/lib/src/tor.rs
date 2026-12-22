@@ -1061,6 +1061,38 @@ mod tests {
     }
 
     #[test]
+    fn daemon_exit_rejects_start_and_allows_retry() {
+        let manager: &'static TorManager = Box::leak(Box::new(TorManager::new()));
+        let config = TorConfig {
+            data_directory: "/tmp/react-native-nitro-tor-daemon-exit".to_string(),
+            socks_port: 29050,
+            bootstrap_timeout_ms: 45_000,
+        };
+        let error = start_with(manager, config.clone(), |_, _| {
+            Err(TorErrors::DaemonExited(1))
+        })
+        .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            r#"TOR_ERROR:{"code":"TOR_START_FAILED","message":"Tor daemon exited with status 1"}"#
+        );
+        {
+            let inner = manager.inner.lock().unwrap();
+            assert!(!inner.start_in_progress);
+            assert!(inner.service.is_none());
+            assert!(matches!(
+                &inner.status,
+                TorStatus::Failed { error }
+                    if error.code == "TOR_START_FAILED"
+                        && error.message == "Tor daemon exited with status 1"
+            ));
+        }
+        let running = start_with(manager, config, |_, _| Ok(fake_service())).unwrap();
+        assert!(running.contains(r#""state":"running""#));
+        stop_with(manager).unwrap();
+    }
+
+    #[test]
     fn identical_concurrent_starts_share_one_attempt() {
         let manager: &'static TorManager = Box::leak(Box::new(TorManager::new()));
         let config = TorConfig {

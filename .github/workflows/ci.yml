@@ -6,6 +6,22 @@ on:
       - master
 
 jobs:
+  native_shutdown_tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y autoconf automake libtool pkg-config libevent-dev libssl-dev zlib1g-dev
+      - name: Test daemon exit propagation and lifecycle
+        run: |
+          cargo test --locked -p tor --lib daemon_exit
+          cargo test --locked -p react_native_nitro_tor --lib
+      - name: Test C Tor protocol shutdown
+        run: bash scripts/test-consensus-shutdown.sh
+
   check_if_release_commit:
     runs-on: blacksmith-4vcpu-ubuntu-2404
     outputs:
